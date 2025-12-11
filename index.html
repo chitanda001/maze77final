@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>詛咒迷宮：戰術平衡版</title>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <style>
+        :root {
+            --bg: #1e1e2e; --board: #11111b; --tile: #313244;
+            --p1: #f38ba8; --p2: #89b4fa; --p3: #f9e2af; --p4: #a6e3a1;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg); color: #cdd6f4;
+            margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+            user-select: none; -webkit-tap-highlight-color: transparent;
+        }
+
+        /* --- 大廳樣式 --- */
+        #lobby {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #1e1e2e; z-index: 999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            padding: 20px; text-align: center; box-sizing: border-box;
+        }
+        .lobby-box {
+            background: #313244; padding: 25px; border-radius: 15px; width: 90%; max-width: 400px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5); position: relative;
+        }
+        h1 { margin: 0 0 15px 0; color: #f9e2af; font-size: 1.8rem; }
+        input {
+            width: 100%; padding: 12px; font-size: 1.4rem; text-align: center; letter-spacing: 4px;
+            margin-bottom: 12px; border-radius: 8px; border: none; text-transform: uppercase;
+            background: #181825; color: white; outline: none; box-sizing: border-box;
+        }
+        .btn-lobby {
+            width: 100%; padding: 12px; font-size: 1rem; border: none; border-radius: 8px;
+            cursor: pointer; font-weight: bold; margin-bottom: 8px; color: #111; transition: 0.2s;
+        }
+        .btn-create { background: #a6e3a1; }
+        .btn-join { background: #89b4fa; }
+        .btn-rules { background: #f9e2af; margin-top: 5px;}
+        .room-code { font-size: 2.5rem; font-family: monospace; color: #f9e2af; margin: 10px 0; letter-spacing: 2px; font-weight: bold; }
+        
+        .player-list { 
+            text-align: left; margin-top: 15px; background: #181825; 
+            padding: 10px; border-radius: 8px; max-height: 150px; overflow-y: auto; 
+        }
+        .p-item { padding: 6px; border-bottom: 1px solid #45475a; color: #bac2de; font-size: 0.9rem; }
+        .p-item:last-child { border-bottom: none; }
+
+        /* 規則彈窗 */
+        #rules-modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); z-index: 2000;
+            align-items: center; justify-content: center;
+        }
+        .rules-content {
+            background: #313244; padding: 20px; border-radius: 15px; width: 85%; max-width: 500px;
+            text-align: left; line-height: 1.5; max-height: 85vh; overflow-y: auto;
+            border: 2px solid #f9e2af; font-size: 0.95rem;
+        }
+        .rules-content h2 { margin-top: 0; color: #f9e2af; border-bottom: 1px solid #555; padding-bottom: 8px; font-size: 1.4rem; }
+        .rules-content ul { padding-left: 20px; margin: 10px 0; }
+        .rules-content li { margin-bottom: 6px; }
+
+        /* --- 遊戲樣式 --- */
+        #game-ui { display: none; flex-direction: column; height: 100%; position: relative; }
+        
+        #wait-mask {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.1); z-index: 900; display: none; 
+        }
+        #wait-badge {
+            position: absolute; top: 15%; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.7); padding: 6px 16px; border-radius: 20px;
+            color: #fff; font-size: 0.9rem; pointer-events: none; white-space: nowrap;
+        }
+
+        #flash-msg {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+            background: rgba(0,0,0,0.95); border: 2px solid #f9e2af; color: #f9e2af;
+            padding: 15px 25px; border-radius: 15px; font-size: 1.3rem; font-weight: bold;
+            z-index: 1000; text-align: center; pointer-events: none;
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8); width: 75%; max-width: 300px;
+        }
+        #flash-msg.show { transform: translate(-50%, -50%) scale(1); }
+        
+        #win-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); z-index: 950;
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; color: #f9e2af;
+        }
+        #win-msg { font-size: 2.5rem; margin-bottom: 20px; animation: pop 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        @keyframes pop { 0%{transform:scale(0);} 100%{transform:scale(1);} }
+
+        /* RWD: 頂部欄 */
+        header { 
+            padding: 8px 15px; background: rgba(0,0,0,0.4); 
+            display: flex; justify-content: space-between; align-items: center; 
+            height: 45px; flex-shrink: 0; font-size: 0.9rem;
+        }
+        
+        /* RWD: 遊戲區域 */
+        .game-area { 
+            flex: 1; display: flex; align-items: center; justify-content: center; 
+            overflow: hidden; padding: 5px; position: relative;
+        }
+        
+        .board {
+            display: grid;
+            width: min(96vw, 52vh); height: min(96vw, 52vh);
+            grid-template-columns: repeat(7, 1fr); 
+            grid-template-rows: repeat(7, 1fr);
+            gap: 2px; padding: 3px; background: var(--board); border-radius: 8px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+        }
+
+        .tile { position: relative; background: var(--tile); border-radius: 3px; transition: transform 0.2s; cursor: pointer; }
+        .tile.selected { box-shadow: 0 0 0 2px #89b4fa; z-index: 5; background: #45475a; }
+        .tile.locked { border: 2px solid #f38ba8; }
+        .tile.locked::after { content:"🔒"; position:absolute; right:0px; top:0px; font-size:8px; line-height:1; }
+        
+        .path { position: absolute; background: #bac2de; }
+        .path.c { width:40%; height:40%; top:30%; left:30%; }
+        .path.n { width:40%; height:35%; top:0; left:30%; }
+        .path.s { width:40%; height:35%; bottom:0; left:30%; }
+        .path.w { width:35%; height:40%; left:0; top:30%; }
+        .path.e { width:35%; height:40%; right:0; top:30%; }
+        
+        .tile.goal .path { background: #f9e2af; }
+        .tile.portal .path { background: #89b4fa; }
+        .tile.curse .path { background: #cba6f7; }
+        .tile.swap .path { background: #f5c2e7; } 
+
+        .icon { position: absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:6; font-size:1rem; pointer-events:none;}
+
+        .player { position: absolute; width:18%; height:18%; border-radius:50%; z-index:20; border:2px solid #fff; transition:all 0.3s; pointer-events:none; }
+        .p0{background:var(--p1);} .p1{background:var(--p2);} .p2{background:var(--p3);} .p3{background:var(--p4);}
+
+        /* RWD: 底部控制區 */
+        .controls { 
+            padding: 12px 15px; background: #181825; border-radius: 20px 20px 0 0; 
+            display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; 
+            padding-bottom: max(15px, env(safe-area-inset-bottom));
+        }
+        .status-bar { display: flex; justify-content: space-between; color: #a6adc8; font-size: 0.9rem; }
+        .msg { text-align: center; color: #fab387; min-height: 1.4em; font-size: 0.9rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        
+        .btn-group { display: flex; gap: 8px; }
+        button.game-btn { 
+            flex: 1; padding: 12px; border-radius: 10px; border: none; 
+            font-weight: bold; font-size: 1rem; cursor: pointer; transition: 0.1s; 
+        }
+        button:active { transform: scale(0.96); }
+        .btn-act { background: #a6e3a1; color: #111; }
+        .btn-pass { background: #f38ba8; color: #111; }
+        .btn-disabled { background: #45475a; color: #777; cursor: not-allowed; }
+
+        #turn-badge { padding: 3px 10px; border-radius: 20px; font-weight: bold; background: #333; color: #fff; font-size: 0.85rem;}
+        #my-role { font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="rules-modal" onclick="toggleRules(false)">
+    <div class="rules-content" onclick="event.stopPropagation()">
+        <h2>📜 戰術平衡版規則</h2>
+        <ul>
+            <li><strong>房間：</strong> 代碼不重複即可多組同時遊玩。</li>
+            <li><strong>目標：</strong> 抵達中央 💎 終點。</li>
+            <li><strong>碰撞：</strong> <span style="color:#f38ba8;">無法移動到有人的格子！</span></li>
+            <li><strong>功能牌 (一次性)：</strong>
+                <ul>
+                    <li>🔒 <strong>鎖定：</strong> 持續 4 回合，觸發後消失。</li>
+                    <li>🌀 <strong>傳送：</strong> 隨機傳送，觸發後消失。</li>
+                    <li>☠️ <strong>詛咒：</strong> 停止行動，觸發後消失。</li>
+                    <li>🔄 <strong>交換：</strong> 交換位置，觸發後消失。</li>
+                </ul>
+            </li>
+        </ul>
+        <button class="btn-lobby btn-join" onclick="toggleRules(false)">開始戰鬥</button>
+    </div>
+</div>
+
+<div id="lobby">
+    <div class="lobby-box" id="lobby-start">
+        <h1>詛咒迷宮<br><small style="font-size:1rem; color:#aaa;">戰術平衡版</small></h1>
+        <button class="btn-lobby btn-create" onclick="createRoom()">🏠 我是房主 (創建)</button>
+        <button class="btn-lobby btn-join" onclick="showJoin()">🔗 我是玩家 (加入)</button>
+        <button class="btn-lobby btn-rules" onclick="toggleRules(true)">📜 遊戲規則</button>
+    </div>
+
+    <div class="lobby-box" id="lobby-host" style="display:none;">
+        <p style="color:#aaa; margin:0;">房間代碼</p>
+        <div class="room-code" id="room-id-display">...</div>
+        <div class="player-list" id="host-list">
+            <div class="p-item">P1 (房主) - 準備</div>
+        </div>
+        <p style="font-size:0.8rem; color:#666;">至少需要 2 人才能開始...</p>
+        <button class="btn-lobby btn-create" onclick="hostStartGame()">🚀 開始遊戲</button>
+    </div>
+
+    <div class="lobby-box" id="lobby-join" style="display:none;">
+        <h3>輸入房間代碼</h3>
+        <input type="text" id="input-room-id" placeholder="6位代碼" maxlength="6">
+        <button class="btn-lobby btn-join" onclick="joinRoom()">連線加入</button>
+        <button class="btn-lobby" style="background:#45475a; color:#fff;" onclick="location.reload()">返回</button>
+        <div id="join-status" style="margin-top:10px; color:#f9e2af;"></div>
+    </div>
+</div>
+
+<div id="game-ui">
+    <div id="wait-mask">
+        <div id="wait-badge">⏳ 對手思考中...</div>
+    </div>
+
+    <div id="flash-msg"></div>
+
+    <div id="win-screen">
+        <div style="font-size:4rem;">🏆</div>
+        <div id="win-msg">P1 獲勝！</div>
+        <div id="host-controls" style="display:none; width: 80%; max-width: 300px;">
+            <button class="btn-lobby btn-create" onclick="myAction('RESTART')">🔄 重新開始</button>
+        </div>
+        <div id="client-wait-restart" style="display:none; color:#aaa; font-size:0.9rem;">
+            等待房主重新開始...
+        </div>
+    </div>
+
+    <header>
+        <span id="my-role">我是: P1</span>
+        <span id="turn-badge">P1 回合</span>
+    </header>
+
+    <div class="game-area">
+        <div class="board" id="board"></div>
+    </div>
+
+    <div class="controls">
+        <div class="status-bar">
+            <span id="phase-txt">階段：旋轉</span>
+            <span id="count-txt" style="color:#a6e3a1; font-weight:bold;">0/2</span>
+        </div>
+        <div class="msg" id="msg">遊戲開始</div>
+        <div class="btn-group">
+            <button class="game-btn btn-act" id="btn-main" onclick="myAction('CONFIRM')">完成 (進移動)</button>
+            <button class="game-btn btn-pass" id="btn-sub" onclick="myAction('END')">結束回合</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- 遊戲常數 ---
+    const SIZE = 7; 
+    const TILES = { I:[1,0,1,0], L:[0,1,1,0], T:[1,1,1,0], X:[1,1,1,1] };
+    const COLORS = ['#f38ba8', '#89b4fa', '#f9e2af', '#a6e3a1'];
+    const NAMES = ['P1', 'P2', 'P3', 'P4'];
+    
+    const START_POS = [
+        {x:0, y:0}, 
+        {x:SIZE-1, y:0}, 
+        {x:0, y:SIZE-1}, 
+        {x:SIZE-1, y:SIZE-1}
+    ];
+
+    // --- 連線與狀態 ---
+    let peer = null;
+    let connections = []; 
+    let hostConn = null;  
+    let isHost = false;
+    let myPlayerIndex = -1; 
+
+    // 遊戲核心數據
+    let gameState = {
+        board: [],
+        players: [],
+        currP: 0,
+        phase: 'ROTATE',
+        movesLeft: 0,
+        rotatedTiles: [],
+        turnCount: 0,
+        winner: null,
+        totalPlayers: 4
+    };
+
+    function toggleRules(show) {
+        document.getElementById('rules-modal').style.display = show ? 'flex' : 'none';
+    }
+
+    // ===================================
+    // 1. PeerJS 連線邏輯
+    // ===================================
+
+    function generateId() {
+        const c = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        // 增加為 6 碼以支援更多房間
+        let s = ""; for(let i=0;i<6;i++) s+=c.charAt(Math.floor(Math.random()*c.length));
+        return s;
+    }
+
+    function createRoom() {
+        const id = generateId();
+        initPeer(id);
+        isHost = true;
+        myPlayerIndex = 0; 
+        
+        document.getElementById('lobby-start').style.display='none';
+        document.getElementById('lobby-host').style.display='block';
+        document.getElementById('room-id-display').innerText = id;
+    }
+
+    function showJoin() {
+        document.getElementById('lobby-start').style.display='none';
+        document.getElementById('lobby-join').style.display='block';
+    }
+
+    function joinRoom() {
+        const input = document.getElementById('input-room-id').value.toUpperCase();
+        if(input.length<6) return alert("請輸入6位代碼");
+        
+        document.getElementById('join-status').innerText = "連線中...";
+        initPeer(null); 
+        
+        peer.on('open', (id) => {
+            hostConn = peer.connect('CM-' + input);
+            hostConn.on('open', () => {
+                document.getElementById('join-status').innerText = "已連線！等待房主開始...";
+            });
+            hostConn.on('data', (data) => handleClientData(data));
+            hostConn.on('close', ()=>alert("房主斷線或房間已關閉"));
+            hostConn.on('error', (err)=>alert("連線錯誤: "+err));
+        });
+    }
+
+    function initPeer(customId) {
+        peer = new Peer(customId ? 'CM-'+customId : undefined);
+        
+        peer.on('connection', (conn) => {
+            if(!isHost) return;
+            conn.on('open', () => {
+                if(connections.length >= 3) {
+                    conn.send({type: 'ERROR', msg: '房間已滿'});
+                    setTimeout(()=>conn.close(), 500);
+                    return;
+                }
+                connections.push(conn);
+                let newIdx = connections.length; 
+                updateHostLobby();
+                conn.send({ type:'WELCOME', idx: newIdx });
+            });
+            conn.on('data', (data) => handleHostLogic(data));
+        });
+        
+        peer.on('error', (err) => {
+            if(err.type==='unavailable-id') alert("代碼重複請重試");
+            else console.error("Peer Error:", err);
+        });
+    }
+
+    function updateHostLobby() {
+        let html = '<div class="p-item">P1 (房主) - 準備</div>';
+        connections.forEach((c,i)=>{
+            html += `<div class="p-item">P${i+2} - 已加入</div>`;
+        });
+        document.getElementById('host-list').innerHTML = html;
+    }
+
+    // ===================================
+    // 2. 房主邏輯 (Server Side)
+    // ===================================
+
+    function hostStartGame() {
+        if(!isHost) return;
+        
+        let playerCount = connections.length + 1;
+        if(playerCount < 2) {
+            alert("至少需要 2 人才能開始遊戲！");
+            return;
+        }
+
+        myPlayerIndex = 0;
+        initGameData(playerCount);
+        
+        document.getElementById('lobby').style.display = 'none';
+        document.getElementById('game-ui').style.display = 'flex';
+        
+        broadcastState();
+    }
+
+    function handleHostLogic(data) {
+        if(data.type === 'RESTART' && isHost) {
+            hostStartGame();
+            return;
+        }
+        if(gameState.winner !== null) return;
+
+        let reqPIndex = Number(data.pIndex);
+        if(isNaN(reqPIndex) || reqPIndex !== gameState.currP) return;
+
+        let p = gameState.players[gameState.currP];
+        if(!p) return;
+
+        if(data.type === 'CLICK') {
+            let x=data.x, y=data.y;
+            if(y < 0 || y >= SIZE || x < 0 || x >= SIZE) return;
+            
+            let t = gameState.board[y][x];
+            let hasP = gameState.players.some(pl=>pl.x===x && pl.y===y);
+
+            if(gameState.phase==='ROTATE') {
+                if(hasP || t.type==='goal' || t.lockedUntil > gameState.turnCount) return; 
+                
+                let rotated = gameState.rotatedTiles.some(r=>r.x===x&&r.y===y);
+                if(!rotated && gameState.rotatedTiles.length>=2) return; 
+
+                if(!rotated) gameState.rotatedTiles.push({x,y});
+                
+                t.rot = (t.rot+1)%4;
+                t.conns = calcConns(t.base, t.rot);
+            }
+            else if(gameState.phase==='MOVE') {
+                // Bug 修復：檢查目標格子是否有人
+                let isOccupied = gameState.players.some(pl => pl.x === x && pl.y === y);
+                
+                if(!isOccupied && gameState.movesLeft > 0 && checkMove(p.x, p.y, x, y)) {
+                    p.x=x; p.y=y;
+                    gameState.movesLeft--;
+                    checkEffect(t);
+                }
+            }
+            else if(gameState.phase==='LOCK') {
+                if(t.type!=='goal' && !hasP) {
+                    t.lockedUntil = gameState.turnCount+4;
+                    broadcastFlash(`🔒 ${NAMES[gameState.currP]} 鎖定了 (${x},${y})！`);
+                    hostEndTurn();
+                    return; 
+                }
+            }
+        }
+        else if(data.type==='CONFIRM') {
+            if(gameState.phase==='ROTATE') {
+                gameState.phase = 'MOVE';
+                gameState.movesLeft = 2; 
+            }
+        }
+        else if(data.type==='END') {
+            hostEndTurn();
+            return;
+        }
+
+        broadcastState();
+    }
+
+    function hostEndTurn() {
+        if(gameState.winner !== null) return;
+        gameState.turnCount++;
+        gameState.currP = (gameState.currP+1) % gameState.totalPlayers; 
+        gameState.phase = 'ROTATE';
+        gameState.movesLeft = 0;
+        gameState.rotatedTiles = [];
+        broadcastState();
+    }
+
+    function broadcastState() {
+        renderGame();
+        let msg = { type:'STATE_UPDATE', state: gameState };
+        connections.forEach(c => { if(c && c.open) c.send(msg); });
+    }
+
+    function broadcastFlash(text) {
+        showFlashMsg(text);
+        let msg = { type:'FLASH_MSG', text: text };
+        connections.forEach(c => { if(c && c.open) c.send(msg); });
+    }
+
+    // ===================================
+    // 3. 客戶端渲染 (Client Side)
+    // ===================================
+
+    function handleClientData(data) {
+        if(data.type === 'WELCOME') {
+            myPlayerIndex = Number(data.idx);
+            document.getElementById('join-status').innerText = `我是 P${myPlayerIndex+1}，等待開始...`;
+        }
+        else if(data.type === 'STATE_UPDATE') {
+            applyState(data.state);
+        }
+        else if(data.type === 'FLASH_MSG') {
+            showFlashMsg(data.text);
+        }
+        else if(data.type === 'ERROR') {
+            alert(data.msg);
+        }
+    }
+
+    function applyState(newState) {
+        gameState = newState;
+        document.getElementById('lobby').style.display = 'none';
+        document.getElementById('game-ui').style.display = 'flex';
+        renderGame();
+    }
+
+    function showFlashMsg(text) {
+        let el = document.getElementById('flash-msg');
+        el.innerText = text;
+        el.classList.add('show');
+        setTimeout(() => el.classList.remove('show'), 2500);
+    }
+
+    function renderGame() {
+        let roleSpan = document.getElementById('my-role');
+        roleSpan.innerText = `我是: P${myPlayerIndex+1}`;
+        roleSpan.style.color = COLORS[myPlayerIndex] || '#fff';
+
+        let turnSpan = document.getElementById('turn-badge');
+        let currP = gameState.currP;
+        turnSpan.innerText = `${NAMES[currP] || '未知'} 回合`;
+        turnSpan.style.background = COLORS[currP] || '#777';
+        turnSpan.style.color = '#111';
+
+        let mask = document.getElementById('wait-mask');
+        let badge = document.getElementById('wait-badge');
+        let winScreen = document.getElementById('win-screen');
+        
+        if(gameState.winner !== null) {
+            mask.style.display = 'none';
+            winScreen.style.display = 'flex';
+            document.getElementById('win-msg').innerText = `${NAMES[gameState.winner]} 獲勝！`;
+            document.getElementById('win-msg').style.color = COLORS[gameState.winner];
+            
+            if(isHost) {
+                document.getElementById('host-controls').style.display = 'block';
+                document.getElementById('client-wait-restart').style.display = 'none';
+            } else {
+                document.getElementById('host-controls').style.display = 'none';
+                document.getElementById('client-wait-restart').style.display = 'block';
+            }
+        } else {
+            winScreen.style.display = 'none';
+            if(Number(currP) !== Number(myPlayerIndex)) {
+                mask.style.display = 'block'; 
+                badge.style.display = 'block';
+                badge.innerText = `⏳ 等待 ${NAMES[currP]} 行動...`;
+            } else {
+                mask.style.display = 'none';
+            }
+        }
+
+        let phTxt = document.getElementById('phase-txt');
+        let cnTxt = document.getElementById('count-txt');
+        let btnMain = document.getElementById('btn-main');
+        let btnSub = document.getElementById('btn-sub');
+        let msg = document.getElementById('msg');
+
+        btnMain.onclick = () => myAction('CONFIRM');
+        btnSub.onclick = () => myAction('END');
+
+        if(gameState.phase==='ROTATE') {
+            phTxt.innerText = "階段: 旋轉";
+            cnTxt.innerText = `${gameState.rotatedTiles.length}/2`;
+            btnMain.innerText = "完成 (進移動)";
+            btnMain.className = "game-btn btn-act";
+            btnMain.disabled = false;
+            btnSub.innerText = "結束回合";
+            btnSub.className = "game-btn btn-disabled";
+            btnSub.disabled = true;
+            msg.innerText = "點擊板塊旋轉";
+        } else if(gameState.phase==='MOVE') {
+            phTxt.innerText = "階段: 移動";
+            cnTxt.innerText = `${gameState.movesLeft} 步`;
+            btnMain.innerText = "移動中...";
+            btnMain.className = "game-btn btn-disabled";
+            btnMain.disabled = true;
+            btnSub.className = "game-btn btn-pass";
+            btnSub.disabled = false;
+            msg.innerText = "點擊相鄰路徑";
+        } else { 
+            phTxt.innerText = "特殊: 上鎖";
+            cnTxt.innerText = "--";
+            btnMain.className = "game-btn btn-disabled";
+            msg.innerText = "點擊板塊上鎖";
+        }
+
+        const el = document.getElementById('board');
+        el.innerHTML = '';
+        if(gameState.board && gameState.board.length > 0) {
+            gameState.board.forEach(row => row.forEach(t => {
+                let div = document.createElement('div');
+                div.className = `tile ${t.type}`;
+                if(t.lockedUntil > gameState.turnCount) div.classList.add('locked');
+                if(gameState.rotatedTiles.some(r=>r.x===t.x&&r.y===t.y)) div.classList.add('selected');
+
+                div.style.transform = `rotate(${t.rot*90}deg)`;
+                div.onclick = (e) => {
+                    e.stopPropagation(); 
+                    myAction('CLICK', {x:t.x, y:t.y});
+                };
+
+                let h = '<div class="path c"></div>';
+                let c = t.base;
+                if(c[0]) h+='<div class="path n"></div>'; if(c[1]) h+='<div class="path e"></div>';
+                if(c[2]) h+='<div class="path s"></div>'; if(c[3]) h+='<div class="path w"></div>';
+                
+                let icon = '';
+                if(t.type==='goal') icon='💎'; else if(t.type==='lock') icon='🔒';
+                else if(t.type==='portal') icon='🌀'; else if(t.type==='curse') icon='☠️';
+                else if(t.type==='swap') icon='🔄';
+                if(icon) h+=`<div class="icon" style="transform:translate(-50%,-50%) rotate(-${t.rot*90}deg)">${icon}</div>`;
+                
+                div.innerHTML = h;
+                el.appendChild(div);
+            }));
+        }
+
+        requestAnimationFrame(()=>{
+            document.querySelectorAll('.player').forEach(e=>e.remove());
+            gameState.players.forEach((p, idx)=>{
+                let tiles = document.querySelectorAll('.tile');
+                let domIdx = p.y * SIZE + p.x;
+                if(domIdx < tiles.length) {
+                    let targetTile = tiles[domIdx];
+                    if(targetTile) {
+                        let d = document.createElement('div');
+                        d.className = `player p${idx}`;
+                        let s = targetTile.offsetWidth;
+                        d.style.width = (s*0.5)+'px'; d.style.height = (s*0.5)+'px';
+                        d.style.left = (targetTile.offsetLeft + s*0.25)+'px';
+                        d.style.top = (targetTile.offsetTop + s*0.25)+'px';
+                        if(idx === gameState.currP && gameState.winner === null) d.style.boxShadow = "0 0 15px white";
+                        el.appendChild(d);
+                    }
+                }
+            });
+        });
+    }
+
+    function myAction(type, payload) {
+        if(myPlayerIndex === -1) return; 
+        sendAction(type, payload);
+    }
+
+    function sendAction(type, payload) {
+        payload = payload || {};
+        payload.type = type;
+        payload.pIndex = myPlayerIndex; 
+
+        if(isHost) handleHostLogic(payload);
+        else if(hostConn && hostConn.open) hostConn.send(payload);
+    }
+
+    function calcConns(b,r) { let c=[...b]; for(let i=0;i<r;i++) c.unshift(c.pop()); return c; }
+    
+    function checkMove(x1, y1, x2, y2) {
+         if(Math.abs(x1-x2)+Math.abs(y1-y2)!==1) return false;
+         if(!gameState.board[y1] || !gameState.board[y2]) return false;
+         
+         let c1 = gameState.board[y1][x1].conns;
+         let c2 = gameState.board[y2][x2].conns;
+         if(x2>x1) return c1[1]&&c2[3]; if(x2<x1) return c1[3]&&c2[1];
+         if(y2>y1) return c1[2]&&c2[0]; if(y2<y1) return c1[0]&&c2[2];
+         return false;
+    }
+
+    function checkEffect(t) {
+        if(t.type==='goal') { 
+            gameState.winner = gameState.currP;
+            gameState.movesLeft = 0;
+        }
+        // 功能牌一次性機制：觸發後轉為 norm
+        else if(t.type==='curse') {
+            gameState.movesLeft = 0;
+            t.type = 'norm'; // 消耗
+            broadcastState();
+            broadcastFlash(`☠️ ${NAMES[gameState.currP]} 踩到詛咒，停止行動！`);
+        }
+        else if(t.type==='lock') {
+            gameState.phase = 'LOCK'; 
+            t.type = 'norm'; // 消耗
+            broadcastState();
+            broadcastFlash(`🔒 ${NAMES[gameState.currP]} 觸發機關！請選擇上鎖地點`);
+        }
+        else if(t.type==='portal') {
+             t.type = 'norm'; // 消耗
+             setTimeout(()=>{
+                 let tx=Math.floor(Math.random()*SIZE), ty=Math.floor(Math.random()*SIZE);
+                 while(gameState.board[ty][tx].type==='goal') {
+                     tx=Math.floor(Math.random()*SIZE); ty=Math.floor(Math.random()*SIZE);
+                 }
+                 gameState.players[gameState.currP].x = tx;
+                 gameState.players[gameState.currP].y = ty;
+                 broadcastState();
+                 broadcastFlash(`🌀 ${NAMES[gameState.currP]} 被傳送門吸走了！`);
+             }, 300);
+        }
+        else if(t.type==='swap') {
+            t.type = 'norm'; // 消耗
+            let others = gameState.players.map((p,i)=>({i,p})).filter(o => o.i !== gameState.currP);
+            if(others.length > 0) {
+                let target = others[Math.floor(Math.random()*others.length)];
+                
+                let tempX = gameState.players[gameState.currP].x;
+                let tempY = gameState.players[gameState.currP].y;
+                gameState.players[gameState.currP].x = target.p.x;
+                gameState.players[gameState.currP].y = target.p.y;
+                gameState.players[target.i].x = tempX;
+                gameState.players[target.i].y = tempY;
+
+                broadcastState();
+                broadcastFlash(`🔄 ${NAMES[gameState.currP]} 與 ${NAMES[target.i]} 交換了位置！`);
+            }
+        }
+    }
+
+    function initGameData(count) {
+        gameState.board = [];
+        let availableSpots = [];
+
+        for(let y=0; y<SIZE; y++){
+            let row = [];
+            for(let x=0; x<SIZE; x++){
+                let t = {x,y, type:'norm', base:TILES.I, rot:0, lockedUntil:-1};
+                
+                if((x===0 || x===SIZE-1) && (y===0 || y===SIZE-1)){
+                    t.base = TILES.L;
+                    if(x===0 && y===0) t.rot=0; 
+                    else if(x===SIZE-1 && y===0) t.rot=1;
+                    else if(x===SIZE-1 && y===SIZE-1) t.rot=2;
+                    else if(x===0 && y===SIZE-1) t.rot=3;
+                } 
+                else if(x===3 && y===3){ t.type='goal'; t.base=TILES.X; }
+                else {
+                    availableSpots.push({x,y});
+                    t.base=[TILES.I,TILES.L,TILES.T][Math.floor(Math.random()*3)];
+                    t.rot=Math.floor(Math.random()*4);
+                }
+                t.conns = calcConns(t.base, t.rot);
+                row.push(t);
+            }
+            gameState.board.push(row);
+        }
+
+        let features = [
+            'lock','lock','lock','lock',      
+            'portal','portal','portal','portal','portal', 
+            'curse','curse','curse',          
+            'swap','swap'                     
+        ];
+
+        for (let i = availableSpots.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [availableSpots[i], availableSpots[j]] = [availableSpots[j], availableSpots[i]];
+        }
+
+        features.forEach(ft => {
+            if(availableSpots.length > 0) {
+                let spot = availableSpots.pop();
+                gameState.board[spot.y][spot.x].type = ft;
+            }
+        });
+        
+        gameState.totalPlayers = count;
+        gameState.players = [];
+        for(let i=0; i<count; i++) {
+            gameState.players.push({ ...START_POS[i] });
+        }
+        
+        gameState.currP = 0;
+        gameState.phase = 'ROTATE';
+        gameState.movesLeft = 0;
+        gameState.rotatedTiles = [];
+        gameState.turnCount = 0;
+        gameState.winner = null;
+    }
+
+    window.addEventListener('resize', ()=> {
+        if(document.getElementById('game-ui').style.display!=='none') renderGame();
+    });
+
+</script>
+</body>
+</html>
